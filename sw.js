@@ -1,7 +1,7 @@
 // Guarda o app no celular para abrir sem internet.
 // Com internet, a tela sempre vem atualizada do site; sem internet, vem da cópia guardada.
 // Ao mudar os ícones ou o manifest, troque a versão abaixo.
-const VERSAO = 'financas-v3';
+const VERSAO = 'financas-v4';
 const ARQUIVOS = ['./', './index.html', './manifest.webmanifest', './icone-192.png', './icone-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
