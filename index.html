@@ -37,6 +37,30 @@ label.f{display:grid;gap:4px}label.f>span{font-size:14px;color:var(--mut)}
 <body>
 
 <style>
+#lock{position:fixed;inset:0;z-index:20;background:var(--blue);color:#fff;display:grid;place-items:center;padding:24px calc(24px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left))}
+#lock[hidden]{display:none}
+#lock form{display:grid;gap:14px;width:min(320px,100%);text-align:center}
+#lock h1{font-size:34px}
+#lock p{margin:0;color:#dbe6ff}
+#lock input{background:#fff;color:#111418;font-size:28px;text-align:center;letter-spacing:.4em;border-color:#fff;min-height:58px}
+#lock button{border-color:#fff;color:#fff}
+#lock .pri{background:#fff;color:var(--blue)}
+#lockErr{color:#ffd76a!important;min-height:1.4em}
+body.locked header,body.locked main,body.locked #toast{display:none!important}
+</style>
+<div id="lock" hidden>
+  <form id="lockForm" novalidate>
+    <h1>Minhas finanças</h1>
+    <p>Digite sua senha para abrir</p>
+    <input id="lockPin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" aria-label="Senha">
+    <p id="lockErr" aria-live="polite"></p>
+    <button class="pri" type="submit">Abrir</button>
+    <button type="button" id="esqueci" style="border:0;font-weight:500">Esqueci a senha</button>
+    <button type="button" id="apagarTudo" hidden style="border-color:#ffd76a;color:#ffd76a">Apagar todos os dados</button>
+  </form>
+</div>
+
+<style>
 header{background:var(--blue);color:#fff}
 .hd{max-width:1240px;margin:0 auto;padding:calc(22px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) 28px calc(20px + env(safe-area-inset-left));display:grid;gap:18px}
 .top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
@@ -200,6 +224,15 @@ header{background:var(--blue);color:#fff}
       <input id="newcat" placeholder="Nova categoria" maxlength="30" autocomplete="off">
       <select id="newtipo"><option value="out">Saída</option><option value="in">Entrada</option></select>
       <button type="submit">Criar</button>
+    </form>
+    <h3 style="font-size:18px;margin:26px 0 4px">Senha do app</h3>
+    <p class="sm mut" id="pinInfo" style="margin:0 0 8px">Sem senha. Crie uma de 4 a 8 números para o app pedir sempre que abrir.</p>
+    <form id="pinForm" style="display:grid;gap:8px" novalidate>
+      <input id="pinAtual" type="password" inputmode="numeric" maxlength="8" placeholder="Senha atual" autocomplete="off" hidden>
+      <input id="pinNovo" type="password" inputmode="numeric" maxlength="8" placeholder="Nova senha (4 a 8 números)" autocomplete="off">
+      <input id="pinConf" type="password" inputmode="numeric" maxlength="8" placeholder="Repita a nova senha" autocomplete="off">
+      <p id="pinErr" style="color:var(--red);font-size:14px;margin:0" aria-live="polite"></p>
+      <div class="acts"><button type="submit" id="pinSalvar">Criar senha</button><button type="button" id="pinRemover" hidden>Remover senha</button></div>
     </form>
     <h3 style="font-size:18px;margin:26px 0 4px">Backup</h3>
     <p class="sm mut" style="margin:0">Seus dados ficam guardados só neste celular. Se você trocar de aparelho ou apagar o app, eles se perdem. Por isso, envie um backup para você mesma de vez em quando, pelo WhatsApp ou por e-mail. Para trazer os dados do computador, exporte o CSV lá e importe aqui.</p>
@@ -430,12 +463,54 @@ async function carregar(){
   }catch(e){status('Não consegui abrir o banco do celular. No iPhone, não use a aba anônima.',1)}
   render();
 }
+let pinCfg=null,tentativas=0,bloqueadoAte=0,carregado=false;
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+const hashPin=async(pin,salt)=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+':'+pin)));
+const pinOk=v=>/^\d{4,8}$/.test(v);
+function trancar(){if(!pinCfg)return;document.body.classList.add('locked');$('lock').hidden=false;$('lockPin').value='';$('lockErr').textContent='';setTimeout(()=>$('lockPin').focus(),50)}
+function renderPin(){const tem=!!pinCfg;$('pinInfo').textContent=tem?'Senha ativada. O app pede a senha sempre que abre ou volta do segundo plano.':'Sem senha. Crie uma de 4 a 8 números para o app pedir sempre que abrir.';$('pinAtual').hidden=!tem;$('pinRemover').hidden=!tem;$('pinSalvar').textContent=tem?'Trocar senha':'Criar senha'}
+$('lockForm').addEventListener('submit',async e=>{
+  e.preventDefault();const v=$('lockPin').value;
+  if(Date.now()<bloqueadoAte){$('lockErr').textContent='Muitas tentativas. Espere alguns segundos.';return}
+  if(pinCfg&&await hashPin(v,pinCfg.salt)===pinCfg.hash){tentativas=0;document.body.classList.remove('locked');$('lock').hidden=true;$('lockPin').value='';if(!carregado){carregado=true;carregar()}return}
+  tentativas++;$('lockPin').value='';
+  if(tentativas>=5){bloqueadoAte=Date.now()+30000;tentativas=0;$('lockErr').textContent='Senha errada 5 vezes. Espere 30 segundos.'}else $('lockErr').textContent='Senha incorreta.';
+});
+let apagarPasso=0;
+$('esqueci').onclick=()=>{$('lockErr').textContent='Sem a senha, a única saída é apagar todos os dados deste app. Se tiver um backup em CSV, você importa depois.';$('apagarTudo').hidden=false;apagarPasso=0;$('apagarTudo').textContent='Apagar todos os dados'};
+$('apagarTudo').onclick=async()=>{
+  if(apagarPasso===0){apagarPasso=1;$('apagarTudo').textContent='Toque de novo para apagar tudo';return}
+  try{await banco('transacoes','readwrite',s=>s.clear());await banco('config','readwrite',s=>s.clear())}catch(e){$('lockErr').textContent='Não consegui apagar.';return}
+  location.reload();
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)trancar()});
+$('pinForm').addEventListener('submit',async e=>{
+  e.preventDefault();const err=$('pinErr');err.textContent='';
+  if(pinCfg&&await hashPin($('pinAtual').value,pinCfg.salt)!==pinCfg.hash){err.textContent='A senha atual está errada.';return}
+  const n=$('pinNovo').value,c=$('pinConf').value;
+  if(!pinOk(n)){err.textContent='Use de 4 a 8 números.';return}
+  if(n!==c){err.textContent='As duas senhas estão diferentes.';return}
+  const salt=hex(crypto.getRandomValues(new Uint8Array(16)));const novo={salt,hash:await hashPin(n,salt)};
+  try{await banco('config','readwrite',s=>s.put(novo,'pin'));pinCfg=novo}catch(x){err.textContent='Não consegui salvar a senha.';return}
+  for(const i of['pinAtual','pinNovo','pinConf'])$(i).value='';renderPin();toast('Senha salva. Não esqueça: sem ela, só apagando os dados.');
+});
+$('pinRemover').onclick=async()=>{
+  const err=$('pinErr');err.textContent='';
+  if(await hashPin($('pinAtual').value,pinCfg.salt)!==pinCfg.hash){err.textContent='Digite a senha atual para remover.';$('pinAtual').focus();return}
+  try{await banco('config','readwrite',s=>s.delete('pin'));pinCfg=null}catch(x){err.textContent='Não consegui remover.';return}
+  for(const i of['pinAtual','pinNovo','pinConf'])$(i).value='';renderPin();toast('Senha removida');
+};
+async function iniciar(){
+  try{pinCfg=await banco('config','readonly',s=>s.get('pin'))||null}catch(e){pinCfg=null}
+  renderPin();
+  if(pinCfg)trancar();else{carregado=true;carregar()}
+}
 navigator.storage?.persist?.().catch(()=>{});
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
 $('f-date').value=today();
 render();
-carregar();
+iniciar();
 }
 </script>
 </body>
